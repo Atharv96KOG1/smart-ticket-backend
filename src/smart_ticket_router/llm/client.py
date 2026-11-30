@@ -1,4 +1,6 @@
 import time
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 
 import openai
 
@@ -27,7 +29,13 @@ def _retry_after_seconds(error: openai.RateLimitError, attempt: int) -> float:
         try:
             return float(header)
         except ValueError:
-            pass
+            try:
+                retry_at = parsedate_to_datetime(header)
+            except (TypeError, ValueError, OverflowError):
+                return 0.5 * (2**attempt)
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            return max(0.0, retry_at.timestamp() - time.time())
     return 0.5 * (2**attempt)
 
 

@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+
 import httpx
 import openai
 import pytest
@@ -114,6 +117,31 @@ def test_call_llm_honors_retry_after_header(monkeypatch):
     call_llm([{"role": "user", "content": "hi"}])
 
     assert sleeps == [3.0]
+
+
+def test_call_llm_honors_http_date_retry_after_header(monkeypatch):
+    sleeps = []
+    now = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    retry_at = now + timedelta(seconds=30)
+    monkeypatch.setattr(client_module.time, "time", lambda: now.timestamp())
+    monkeypatch.setattr(
+        client_module.time, "sleep", lambda seconds: sleeps.append(seconds)
+    )
+    _install_fake_client(
+        monkeypatch,
+        [
+            openai.RateLimitError(
+                "slow down",
+                response=_response(429, {"retry-after": format_datetime(retry_at)}),
+                body=None,
+            ),
+            _fake_success('{"issues":[]}'),
+        ],
+    )
+
+    call_llm([{"role": "user", "content": "hi"}])
+
+    assert sleeps == [30.0]
 
 
 def test_call_llm_raises_rate_limit_error_after_exhausting_retries(monkeypatch):
